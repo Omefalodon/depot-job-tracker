@@ -79,6 +79,9 @@ table.editing input[type=date]{min-width:120px} table.editing input[type=time]{m
 .colrow label input{width:auto}
 .colrow.off label{color:var(--muted)}
 #colDlg{max-width:380px}
+#tutDlg{max-width:420px}
+#tutDlg .tutpick{display:flex;gap:10px;flex-wrap:wrap}
+#tutDlg .tutpick button{flex:1;min-width:140px;padding:14px 10px;font-size:15px}
 td.c-notes{max-width:260px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .mailkind{display:flex;gap:16px;flex-wrap:wrap;margin:0 0 6px}
 .mailkind label{display:flex;gap:6px;align-items:center;margin:0;color:var(--text);font-size:14px}
@@ -233,6 +236,7 @@ td.ck,th.ck{width:30px;text-align:center} td.ck input,th.ck input{width:auto;mar
     <button data-view="projects">Projects</button>
     <button data-view="invoicing" class="price-only" hidden>Invoicing</button>
     <button data-view="suggestions" id="navSug">💡 Suggestions</button>
+    <button type="button" id="navTut" class="price-only" title="Open the user guide (PDF)" hidden>📖 Tutorial</button>
     <button data-view="users" id="navUsers" hidden>Users</button>
   </nav>
   <div class="spacer"></div>
@@ -376,6 +380,12 @@ td.ck,th.ck{width:30px;text-align:center} td.ck input,th.ck input{width:auto;mar
   <div class="dlg-head"><h2 id="colTitle">Columns</h2><button type="button" class="ghost" data-colclose aria-label="Close">✕</button></div>
   <div class="dlg-body"><p style="margin:0 0 8px;color:var(--muted);font-size:13px">Tick the columns to show, and use ▲ ▼ to change their order. Changes show straight away and are remembered on this computer.</p><div id="colList"></div></div>
   <div class="dlg-foot"><button type="button" class="primary" data-colclose>Done</button><div class="spacer"></div><button type="button" id="colReset">Reset to default</button></div>
+</dialog>
+<dialog id="tutDlg">
+  <div class="dlg-head"><h2>Tutorial</h2><button type="button" class="ghost" data-tclose aria-label="Close">✕</button></div>
+  <div class="dlg-body"><p style="margin:0 0 12px;color:var(--muted);font-size:13px">The user guide opens as a PDF in a new tab. Choose a language.</p>
+    <div class="tutpick"><button type="button" class="primary" data-guide="en">English</button><button type="button" class="primary" data-guide="el" lang="el">Ελληνικά</button></div></div>
+  <div class="dlg-foot"><div class="spacer"></div><button type="button" data-tclose>Close</button></div>
 </dialog>
 <dialog id="impDlg">
   <div class="dlg-head"><h2>Import jobs from Excel</h2><button type="button" class="ghost" data-iclose aria-label="Close">✕</button></div>
@@ -953,6 +963,11 @@ const DB = {
     if (up.error) throw up.error;
     const r = await sb.from("job_files").insert({ job_id: jobId, path, name: String(file.name).slice(0, 200), size: file.size, mime }).select();
     if (r.error) { await sb.storage.from("job-files").remove([path]); throw r.error; }
+  },
+  // User guide PDFs live in the private bucket "guides" (they show real jobs and prices), so they open through a short-lived link too
+  async guideUrl(lang) {
+    const r = await sb.storage.from("guides").createSignedUrl(GUIDES[lang], 300);
+    if (r.error) throw r.error; return r.data.signedUrl;
   },
   async fileUrl(f, asDownload) {
     const r = await sb.storage.from("job-files").createSignedUrl(f.path, 300, asDownload ? { download: f.name } : undefined);
@@ -1789,6 +1804,15 @@ async function uploadMany(jobId, list) {
   if (failed.length) toast("Not uploaded: " + failed.join(", ")); else if (done) toast(done === 1 ? "File attached" : done + " files attached");
   await reload();
 }
+/* ---------- Tutorial: the user guide PDFs ---------- */
+const GUIDES = { en: "depot-job-tracker-guide-en.pdf", el: "depot-job-tracker-guide-el.pdf" };
+$("#navTut").onclick = () => $("#tutDlg").showModal();
+document.querySelectorAll("[data-tclose]").forEach(b => b.onclick = () => $("#tutDlg").close());
+document.querySelectorAll("[data-guide]").forEach(b => b.onclick = async () => {
+  const w = window.open("", "_blank"); // opened now, while the click still counts, so pop-up blockers allow it
+  try { const url = await DB.guideUrl(b.dataset.guide); if (w) { w.opener = null; w.location.href = url; } else location.href = url; $("#tutDlg").close(); }
+  catch (e) { if (w) w.close(); fail("Couldn't open the guide", e); }
+});
 async function openFile(f, asDownload) {
   const w = asDownload ? null : window.open("", "_blank"); // opened now, while the click still counts, so pop-up blockers allow it
   try {

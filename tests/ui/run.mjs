@@ -322,6 +322,15 @@ const pSlot = P.locator('.slot[data-time="09:00"]').first(); const pDay = await 
 await touchDrag(pCard, pSlot);
 const pj = db.jobs.find(j => j.id === pId); log('phone panel -> week:', pj.job_date === pDay, pj.job_time, '| panel closed:', !(await P.isVisible('aside')));
 await P.screenshot({ path: new URL('./p-week.png', import.meta.url).pathname });
+// Tutorial: office/admin open the guide PDF from the private "guides" bucket; hidden from depot; a missing file says so
+objects['depot-job-tracker-guide-en.pdf'] = { size: 1, contentType: 'application/pdf' };
+await G.click('#navTut'); log('tutorial dialog:', await G.isVisible('#tutDlg'), '| languages:', await G.locator('#tutDlg [data-guide]').allTextContents());
+{ const [gp] = await Promise.all([G.waitForEvent('popup'), G.click('#tutDlg [data-guide=en]')]); await gp.waitForURL(/files\.test/);
+  log('guide opens in new tab:', gp.url() === 'https://files.test/sign/depot-job-tracker-guide-en.pdf', '| opener cut:', await gp.evaluate(() => window.opener === null), '| dialog closed:', !(await G.isVisible('#tutDlg'))); await gp.close(); }
+await G.click('#navTut'); await G.click('#tutDlg [data-guide=el]'); await G.waitForTimeout(300);
+log('missing guide:', await G.textContent('#toast'), '| dialog still open:', await G.isVisible('#tutDlg'), '| tabs:', G.context().pages().length); await G.click('#tutDlg .dlg-foot [data-tclose]');
+G._errs = G._errs.filter(e => !/open the guide/.test(e)); // the missing-file message above is expected
+log('depot has Tutorial button:', await M.isVisible('#navTut'));
 // export as admin
 await G.click('nav [data-view=projects]'); const [dl] = await Promise.all([G.waitForEvent('download'), G.click('#exportProj')]); await dl.saveAs(new URL('./out.xlsx', import.meta.url).pathname);
 await G.screenshot({ path: new URL('./g-projects.png', import.meta.url).pathname }); await G.click('nav [data-view=week]'); await G.screenshot({ path: new URL('./g-week.png', import.meta.url).pathname });
