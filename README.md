@@ -56,6 +56,14 @@ Open → In progress → Loading done, pending papers (`papers`) → Done, plus 
 👍 once per idea; authors edit or delete their own; only an admin sets the status (New / Planned /
 Done / Not doing) and writes a reply. The badge counts New ones.
 
+## Tutorial (user guide)
+📖 Tutorial (top bar, office + admin) asks for a language and opens the user guide PDF in a new tab.
+The PDFs show real jobs and prices, so they are **not** in this public repo: they sit in the private
+Storage bucket `guides` as `depot-job-tracker-guide-en.pdf` and `depot-job-tracker-guide-el.pdf` and
+open through a link that expires after 5 minutes. Office and admin can read them; only an admin can
+upload or replace them (Supabase dashboard › Storage › guides). To update the guide, upload a new file
+with the same name and tick "overwrite". Hidden from the depot role.
+
 ## Bulk import from Excel
 All jobs › *Excel template* downloads an .xlsx with every job column (row 3) and an optional
 project cell at the top (B1, used for rows with no project). *Import from Excel* reads the filled
@@ -86,7 +94,7 @@ recorded in `job_history` by a trigger, so the editor can show who changed what.
   day notes, drag & drop, printable day sheet (no prices), Excel template filled by openpyxl
   and imported, Invoicing (select range, set/remove invoice no, filters), attachments (pick, drop on a card, open, download, remove, queued on a
   new job, removed with the job, hidden from depot), approving a user, hiding prices, Excel export,
-  delete, sign out.
+  delete, the Tutorial button (opens the guide, missing file, hidden from depot), sign out.
   ```
   npm i playwright          # once
   python3 -m http.server 8765 &
