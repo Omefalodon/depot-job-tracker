@@ -45,6 +45,7 @@ nav button.active{background:var(--accent-weak);color:var(--accent);border-color
 .menu-list button{display:block;width:100%;text-align:left;border:0;background:transparent;padding:8px 10px}
 .menu-list button:hover{background:var(--surface2)}
 .menu-list hr{border:0;border-top:1px solid var(--border);margin:4px 0}
+.menu-list [hidden]{display:none}
 .banner{background:var(--warn-bg);color:var(--warn);padding:6px 12px;font-size:13px;border-bottom:1px solid var(--border)}
 .layout{flex:1;display:flex;min-height:0}
 aside{width:300px;flex-shrink:0;background:var(--surface);border-right:1px solid var(--border);display:flex;flex-direction:column;min-height:0}
@@ -238,6 +239,13 @@ td.ck,th.ck{width:30px;text-align:center} td.ck input,th.ck input{width:auto;mar
   <div class="spacer"></div>
   <span class="who" id="who"></span>
   <button id="btnNew" class="primary">+ New job</button>
+  <div class="menu price-only" id="helpMenu" hidden>
+    <button id="btnHelp" title="Open the user guide" aria-haspopup="true">❓ Help</button>
+    <div class="menu-list" id="helpList">
+      <button data-guide="el" lang="el">Οδηγός χρήσης (Ελληνικά)</button>
+      <button data-guide="en">User guide (English)</button>
+    </div>
+  </div>
   <div class="menu">
     <button id="btnMenu" aria-label="More">⋯</button>
     <div class="menu-list" id="menuList">
@@ -247,6 +255,9 @@ td.ck,th.ck{width:30px;text-align:center} td.ck input,th.ck input{width:auto;mar
       <hr>
       <button data-act="backup">Save a copy of all jobs (.json)</button>
       <button data-act="restore" class="admin-only" hidden>Import jobs from a demo backup…</button>
+      <hr class="admin-only" hidden>
+      <button data-act="guide-el" class="admin-only" hidden>Upload the Greek user guide (PDF)…</button>
+      <button data-act="guide-en" class="admin-only" hidden>Upload the English user guide (PDF)…</button>
       <hr>
       <button data-act="name">Set my name…</button>
       <button data-act="password">Change my password…</button>
@@ -257,6 +268,7 @@ td.ck,th.ck{width:30px;text-align:center} td.ck input,th.ck input{width:auto;mar
     </div>
   </div>
   <input type="file" id="fileRestore" accept=".json,application/json" hidden>
+  <input type="file" id="fileGuide" accept=".pdf,application/pdf" hidden>
   <input type="file" id="fileImport" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden>
 </header>
 <div id="banner" class="banner" hidden></div>
@@ -457,6 +469,16 @@ const DJ = (() => {
     const dot = base.lastIndexOf("."), ext = dot > 0 ? base.slice(dot).toLowerCase().replace(/[^.a-z0-9]/g, "") : "";
     const stem = (dot > 0 ? base.slice(0, dot) : base).normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 80);
     return (stem || "file") + ext;
+  }
+  // User guides (❓ Help): two fixed PDFs in the private bucket "guides" (see the user_guides migration).
+  // They are kept out of this public repo because their screenshots show real jobs.
+  const GUIDES = { el: { path: "user-guide-el.pdf", name: "Greek" }, en: { path: "user-guide-en.pdf", name: "English" } };
+  function guideProblem(f, head) { // head: the first 5 characters of the file
+    if (!/\.pdf$/i.test(String(f.name || ""))) return "it is not a PDF file";
+    if (!f.size) return "the file is empty";
+    if (f.size > FILE_MAX) return "it is bigger than 25 MB";
+    if (head !== "%PDF-") return "it does not look like a real PDF";
+    return "";
   }
   function fmtSize(n) { n = +n || 0; return n < 1024 ? n + " B" : n < 1048576 ? Math.round(n / 1024) + " KB" : (n / 1048576).toFixed(1) + " MB"; }
 
@@ -828,7 +850,7 @@ const DJ = (() => {
     return Object.keys(names).filter(k => k in newRow && JSON.stringify(oldRow[k]) !== JSON.stringify(newRow[k])).map(k => names[k]);
   }
 
-  return { toRow, fromRow, changedFields, WX_PLACES, wxUrl, wxParse, wxIcon, wxAlert, STATUSES, STATUS_LABEL, FIELDS, esc, containerWarning, normContainer, ymd, parseYmd, mondayOf, addDays, matches, cleanJob, newId, title, crc32, zip, xlsx, jobsToRows, colName, fileType, fileProblem, storageName, fmtSize, FILE_MAX, daySheetRows, NONE, applyFilters, sortJobs, templateRows, excelDate, excelTime, excelNum, parseImport, readXlsx, planLoads, slotCandidates, unitLabel, fillSlot, unfillSlot, closed, cancelPlan, reopenStatus, loaded, needsDoneMail, doneMail, mailtoUrl, DEPOT_MAIL };
+  return { toRow, fromRow, changedFields, WX_PLACES, wxUrl, wxParse, wxIcon, wxAlert, STATUSES, STATUS_LABEL, FIELDS, esc, containerWarning, normContainer, ymd, parseYmd, mondayOf, addDays, matches, cleanJob, newId, title, crc32, zip, xlsx, jobsToRows, colName, fileType, fileProblem, storageName, GUIDES, guideProblem, fmtSize, FILE_MAX, daySheetRows, NONE, applyFilters, sortJobs, templateRows, excelDate, excelTime, excelNum, parseImport, readXlsx, planLoads, slotCandidates, unitLabel, fillSlot, unfillSlot, closed, cancelPlan, reopenStatus, loaded, needsDoneMail, doneMail, mailtoUrl, DEPOT_MAIL };
 })();
 
 /* ================= Supabase ================= */
@@ -957,6 +979,14 @@ const DB = {
   async fileUrl(f, asDownload) {
     const r = await sb.storage.from("job-files").createSignedUrl(f.path, 300, asDownload ? { download: f.name } : undefined);
     if (r.error) throw r.error; return r.data.signedUrl;
+  },
+  async guideUrl(lang) { // a link that works for one hour, only handed to signed-in office users
+    const r = await sb.storage.from("guides").createSignedUrl(DJ.GUIDES[lang].path, 3600);
+    if (r.error) throw r.error; return r.data.signedUrl;
+  },
+  async uploadGuide(lang, file) { // admin only (storage policy); replaces the file that is there
+    const r = await sb.storage.from("guides").upload(DJ.GUIDES[lang].path, file, { contentType: "application/pdf", upsert: true });
+    if (r.error) throw r.error;
   },
   async deleteFile(f) {
     const s = await sb.storage.from("job-files").remove([f.path]); if (s.error) throw s.error;
@@ -1797,6 +1827,27 @@ async function openFile(f, asDownload) {
     else { const a = document.createElement("a"); a.href = url; a.rel = "noopener"; document.body.appendChild(a); a.click(); a.remove(); }
   } catch (e) { if (w) w.close(); fail("Couldn't open the file", e); }
 }
+/* ---------- user guides (❓ Help) ---------- */
+async function openGuide(lang) {
+  const g = DJ.GUIDES[lang]; if (!g) return;
+  const w = window.open("", "_blank"); // opened now, while the click still counts, so pop-up blockers allow it
+  if (!w) { toast("Allow pop-ups for this page, then press Help again"); return; }
+  try { const url = await DB.guideUrl(lang); w.opener = null; w.location.href = url; }
+  catch (e) {
+    w.close();
+    if (/not.?found/i.test((e && e.message) || "")) toast("The " + g.name + " guide is not uploaded yet" + (isAdmin() ? ". Add it with ⋯ › Upload the " + g.name + " user guide." : ". Ask George."));
+    else fail("Couldn't open the guide", e);
+  }
+}
+let guideLang = "";
+async function uploadGuide(f) {
+  const g = DJ.GUIDES[guideLang]; if (!f || !g || !isAdmin()) return;
+  const bad = DJ.guideProblem(f, await f.slice(0, 5).text()); if (bad) { toast("Not uploaded: " + bad); return; }
+  if (!confirm("Use “" + f.name + "” as the " + g.name + " user guide?\n\nIt replaces the current " + g.name + " guide for everyone.")) return;
+  toast("Uploading the " + g.name + " guide…");
+  try { await DB.uploadGuide(guideLang, f); toast("The " + g.name + " guide is saved. ❓ Help now opens this file."); }
+  catch (e) { fail("Guide not uploaded", e); }
+}
 function addFiles(list) {
   const ok = checkFiles(list); if (!ok.length) return;
   if (editing) uploadMany(editing, ok); else { pendingFiles.push(...ok); renderFiles(); }
@@ -1915,13 +1966,17 @@ $("#btnUnslot").onclick = async () => {
 document.addEventListener("click", e => {
   if (Date.now() - tdJustDropped < 400) return; // the tap that ended a touch drag
   const card = e.target.closest(".card,tr.row"); if (card && card.dataset.id && !e.target.closest("table.editing")) { openEditor(card.dataset.id); return; }
-  if (!e.target.closest(".menu")) $("#menuList").classList.remove("open");
+  if (!e.target.closest(".menu")) closeMenus();
 });
+function closeMenus(except) { document.querySelectorAll(".menu-list.open").forEach(m => { if (m !== except) m.classList.remove("open"); }); }
 $("#nav").onclick = e => { const b = e.target.closest("[data-view]"), v = b && b.dataset.view; if (v) { ui.view = v; saveUi(); render(); } };
 $("#btnPanel").onclick = () => { ui.panel = !ui.panel; saveUi(); render(); };
 $("#btnNew").onclick = () => openEditor(null);
 $("#search").addEventListener("input", () => render());
-$("#btnMenu").onclick = () => $("#menuList").classList.toggle("open");
+$("#btnMenu").onclick = () => { closeMenus($("#menuList")); $("#menuList").classList.toggle("open"); };
+$("#btnHelp").onclick = () => { closeMenus($("#helpList")); $("#helpList").classList.toggle("open"); };
+$("#helpList").onclick = e => { const g = e.target.dataset.guide; if (!g) return; closeMenus(); openGuide(g); };
+$("#fileGuide").onchange = e => { const f = e.target.files[0]; e.target.value = ""; uploadGuide(f); };
 $("#menuList").onclick = e => {
   const a = e.target.dataset.act; if (!a) return; $("#menuList").classList.remove("open");
   if (a === "backup") backup();
@@ -1929,6 +1984,7 @@ $("#menuList").onclick = e => {
   if (a === "import") $("#fileImport").click();
   if (a === "plan") openPlan(ui.view === "projects" ? ui.project : "");
   if (a === "restore") $("#fileRestore").click();
+  if (a === "guide-el" || a === "guide-en") { guideLang = a.slice(6); $("#fileGuide").click(); }
   if (a === "signout") { sb.auth.signOut(); }
   if (a === "name") { const n = prompt("Your name, as others will see it:", me.full_name || ""); if (n != null) sb.from("profiles").update({ full_name: n.trim().slice(0, 120) }).eq("id", me.id).select().then(r => { if (r.error) fail("Not saved", r.error); else { toast("Saved"); reload(); } }); }
   if (a === "password") { const p1 = prompt("New password (at least 10 characters):"); if (!p1) return; if (p1.length < 10) { toast("Too short — use at least 10 characters"); return; } const p2 = prompt("Type it again:"); if (p1 !== p2) { toast("The two didn't match"); return; } sb.auth.updateUser({ password: p1 }).then(r => r.error ? fail("Password not changed", r.error) : toast("Password changed")); }
@@ -1992,6 +2048,8 @@ function selfTest() {
   ok("changedFields", DJ.changedFields({ status: "open", client: "a" }, { status: "done", client: "a" }).join() === "Status");
   ok("file type by extension", DJ.fileType("Invoice.PDF") === "application/pdf" && DJ.fileType("mail.msg") === "application/vnd.ms-outlook" && DJ.fileType("x.exe") === "" && DJ.fileType("noext") === "");
   ok("file checks", DJ.fileProblem({ name: "a.pdf", size: 10 }) === "" && DJ.fileProblem({ name: "a.html", size: 10 }) !== "" && DJ.fileProblem({ name: "a.pdf", size: DJ.FILE_MAX + 1 }) !== "" && DJ.fileProblem({ name: "a.pdf", size: 0 }) !== "");
+  ok("guide file check", DJ.guideProblem({ name: "Guide EL.PDF", size: 4400572 }, "%PDF-") === "" && DJ.guideProblem({ name: "guide.docx", size: 10 }, "PK\u0003\u0004") !== "" && DJ.guideProblem({ name: "fake.pdf", size: 10 }, "hello") !== "" && DJ.guideProblem({ name: "big.pdf", size: 26214401 }, "%PDF-") !== "" && DJ.guideProblem({ name: "empty.pdf", size: 0 }, "") !== "");
+  ok("guide paths are fixed and plain", Object.keys(DJ.GUIDES).join() === "el,en" && Object.values(DJ.GUIDES).every(g => /^user-guide-[a-z]{2}\.pdf$/.test(g.path)));
   ok("storage name is plain ASCII", DJ.storageName("Τιμολόγιο Μάιος 2026.PDF") === "2026.pdf" && DJ.storageName("C:\\x\\my file (1).xlsx") === "my_file_1.xlsx" && DJ.storageName("ΑΒΓ") === "file" && /^[A-Za-z0-9_.-]+$/.test(DJ.storageName("../../etc/passwd")));
   const sheet = DJ.daySheetRows([DJ.cleanJob({ date: "2026-10-21", time: "14:00", client: "B", price: "99" }), DJ.cleanJob({ date: "2026-10-21", time: "09:00", client: "A", status: "open" }), DJ.cleanJob({ date: "2026-10-21", client: "C", status: "done" }), DJ.cleanJob({ date: "2026-10-22", client: "D" })], "2026-10-21");
   ok("day sheet: that day, not done, by time, no price", sheet.map(r => r.client).join() === "A,B" && !("price" in sheet[0]));

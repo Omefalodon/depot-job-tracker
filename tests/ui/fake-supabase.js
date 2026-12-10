@@ -20,7 +20,7 @@ var supabase = { createClient() {
   }
   const call = (st) => window.__db(JSON.stringify(st)).then(r => JSON.parse(r));
   const storage = { from(bucket) { return {
-    upload(path, file, opts) { return call({ op: "upload", bucket, path, size: file.size, contentType: opts && opts.contentType }); },
+    upload(path, file, opts) { return call({ op: "upload", bucket, path, size: file.size, contentType: opts && opts.contentType, upsert: !!(opts && opts.upsert) }); },
     remove(paths) { return call({ op: "remove", bucket, paths }); },
     createSignedUrl(path, ttl, opts) { return call({ op: "sign", bucket, path, download: opts && opts.download }); }
   }; } };

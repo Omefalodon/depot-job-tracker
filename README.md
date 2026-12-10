@@ -51,6 +51,19 @@ Open → In progress → Loading done, pending papers (`papers`) → Done, plus 
 - **☰ Columns** (All jobs and Projects, each its own layout): tick which columns show and order them with ▲ ▼; remembered per browser (`ui.cols` in localStorage), Reset to default. Price columns are only offered to office/admin.
 - **✎ Edit in table** (All jobs and Projects): cells become inputs and each one saves when you leave it, with the same conflict check as the editor. Planned loads only allow date, time and status there.
 
+## Help (user guides)
+
+❓ Help (top bar) opens the user guide in a new tab, in Greek or English. The two PDFs are **not in
+this repo**: their screenshots show real jobs (clients, containers, plates, prices) and the repo and
+the site are public. They live in the private Storage bucket `guides` as `user-guide-el.pdf` and
+`user-guide-en.pdf`, and the button asks for a link that works for one hour, so only someone signed
+in can open them. Office + admin only, like prices (the screenshots show prices); a depot-only login
+has no Help button yet.
+
+To add or replace a guide, an admin uses **⋯ › Upload the Greek / English user guide (PDF)…** and
+picks the file (PDF, up to 25 MB). It replaces the old one for everyone at once; no change to the
+code is needed. Until a guide is uploaded, Help says it is not there yet.
+
 ## Suggestions
 💡 Suggestions (top bar) is a board for ideas about the tracker: everyone approved can post and vote
 👍 once per idea; authors edit or delete their own; only an admin sets the status (New / Planned /
@@ -80,12 +93,13 @@ recorded in `job_history` by a trigger, so the editor can show who changed what.
 ## Tests
 - **Self-test in the page:** ⋯ › Run self-test (logic: container check digit, dates, Excel writer…).
 - **Database rules:** paste `tests/rls-tests.sql` into the Supabase SQL editor; every row must say
-  `ok = true` (21 + 8 attachment + 9 invoice + 7 suggestion checks, four result tables; nothing is left behind).
+  `ok = true` (21 + 8 attachment + 9 invoice + 7 suggestion + 11 guide checks, five result tables; nothing is left behind).
 - **UI with two users:** `tests/ui/run.mjs` drives the page in Chromium with a stand-in for
   Supabase (`tests/ui/fake-supabase.js`): login, live updates between two users, edit conflicts,
   day notes, drag & drop, printable day sheet (no prices), Excel template filled by openpyxl
   and imported, Invoicing (select range, set/remove invoice no, filters), attachments (pick, drop on a card, open, download, remove, queued on a
-  new job, removed with the job, hidden from depot), approving a user, hiding prices, Excel export,
+  new job, removed with the job, hidden from depot), Help (guide opens in a new tab for office, only an
+  admin can upload or replace it, wrong files refused, hidden from depot, menus fit a phone), approving a user, hiding prices, Excel export,
   delete, sign out.
   ```
   npm i playwright          # once
