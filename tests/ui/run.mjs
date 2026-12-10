@@ -10,6 +10,8 @@ const db = { profiles: [
   { id: "u-new", email: "new@test", full_name: "", role: "office", active: false }],
   jobs: [], job_prices: [], day_notes: [], job_history: [], job_files: [], job_invoices: [], suggestions: [], suggestion_votes: [], project_notes: [], archived_projects: [] };
 const objects = {}; // storage bucket job-files: path -> {size, contentType}
+const guideObjects = {}; // storage bucket guides (user guides behind the login): path -> {size}
+const GUIDE_NAMES = ['user-guide-el.pdf', 'user-guide-en.pdf'];
 const ALLOWED = ['application/pdf', 'image/jpeg', 'image/png', 'text/plain', 'application/vnd.ms-outlook'];
 const pk = { jobs: "id", job_prices: "job_id", day_notes: "day", profiles: "id", job_invoices: "job_id", project_notes: "project" };
 const sessions = new Map(); const pages = [];
@@ -21,6 +23,16 @@ function handle(page, st) {
   const uid = sessions.get(page), r = role(uid), T = db[st.table];
   if (!uid) return { data: null, error: { message: "not signed in" } };
   const pr = r === "admin" || r === "office";
+  if (st.bucket === "guides") { // read: office + admin; write: admin only, two fixed names, PDF only
+    if (st.op === "upload") {
+      if (r !== "admin" || !GUIDE_NAMES.includes(st.path)) return { data: null, error: { message: "new row violates row-level security policy" } };
+      if (st.contentType !== 'application/pdf') return { data: null, error: { message: "mime type not supported" } };
+      if (guideObjects[st.path] && !st.upsert) return { data: null, error: { message: "The resource already exists" } };
+      guideObjects[st.path] = { size: st.size, by: uid }; return { data: { path: st.path }, error: null };
+    }
+    if (st.op === "sign") { if (!pr || !guideObjects[st.path]) return { data: null, error: { message: "Object not found" } }; return { data: { signedUrl: "https://files.test/sign/guides/" + st.path }, error: null }; }
+    return { data: null, error: { message: "not allowed" } };
+  }
   if (st.op === "upload") {
     if (!pr) return { data: null, error: { message: "new row violates row-level security policy" } };
     if (!db.jobs.some(j => j.id === st.path.split('/')[0])) return { data: null, error: { message: "no such job folder" } };
@@ -134,9 +146,30 @@ log('drag saved:', slotsBefore, '->', db.jobs[0].job_time, db.jobs[0].job_date);
 await G.click('nav [data-view=users]'); await G.locator('tr[data-uid="u-new"] input[data-k=active]').check(); await G.waitForTimeout(400);
 log('new user active:', db.profiles.find(p => p.id === 'u-new').active);
 log('maria has Users tab:', await M.isVisible('#navUsers'));
+// Help: the user guides live behind the login. Office Maria opens them; only admin George uploads or replaces them.
+{
+  const toastOf = async p => (await p.textContent('#toast')).trim();
+  log('help button: george', await G.isVisible('#btnHelp'), '| maria', await M.isVisible('#btnHelp'));
+  await M.click('nav [data-view=board]'); await M.click('#btnHelp'); log('help menu:', (await M.locator('#helpList button').allTextContents()).join(' | '));
+  await M.screenshot({ path: new URL('./m-help.png', import.meta.url).pathname });
+  await M.click('#helpList [data-guide=el]'); await M.waitForTimeout(400); log('before upload:', await toastOf(M), '| menu closed:', !(await M.isVisible('#helpList')));
+  await M.click('#btnHelp'); await M.click('#btnMenu'); log('one menu at a time:', !(await M.isVisible('#helpList')) && await M.isVisible('#menuList'), '| maria can upload guides:', await M.isVisible('[data-act=guide-el]'), '| admin-only items hidden from her:', await M.locator('#menuList .admin-only:visible').count() === 0); await M.click('#btnMenu');
+  await G.click('#btnMenu'); log('george sees admin items:', await G.locator('#menuList .admin-only:visible').count()); await G.click('#btnMenu');
+  log('office upload refused by storage:', await M.evaluate(async () => { try { await DB.uploadGuide('en', new File(['%PDF-1.4'], 'x.pdf')); return 'allowed'; } catch (e) { return e.message; } }));
+  const pickGuide = async (act, file) => { await G.click('#btnMenu'); const [fc] = await Promise.all([G.waitForEvent('filechooser'), G.click('[data-act=' + act + ']')]); await fc.setFiles(file); await G.waitForTimeout(400); return toastOf(G); };
+  log('word file:', await pickGuide('guide-el', { name: 'guide.docx', mimeType: 'application/octet-stream', buffer: Buffer.from('PK..') }), '| stored:', Object.keys(guideObjects).length);
+  log('renamed file:', await pickGuide('guide-el', { name: 'fake.pdf', mimeType: 'application/pdf', buffer: Buffer.from('hello there') }), '| stored:', Object.keys(guideObjects).length);
+  log('upload greek:', await pickGuide('guide-el', { name: 'Οδηγός χρήσης EL.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 greek guide') }), '| asked:', G._lastDialog.split('\n')[0], '| stored:', Object.keys(guideObjects).join());
+  log('replace greek:', await pickGuide('guide-el', { name: 'new.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4 greek guide, second edition') }), '| stored:', Object.keys(guideObjects).join(), guideObjects['user-guide-el.pdf'].size);
+  await M.click('#btnHelp'); const [gpop] = await Promise.all([M.waitForEvent('popup'), M.click('#helpList [data-guide=el]')]); await gpop.waitForURL(/files\.test/);
+  log('maria opens greek guide:', gpop.url(), '| opener cut:', await gpop.evaluate(() => window.opener === null)); await gpop.close();
+  await M.click('#btnHelp'); await M.click('#helpList [data-guide=en]'); await M.waitForTimeout(400); log('english not uploaded yet:', await toastOf(M));
+  await G.click('#btnHelp'); await G.click('#helpList [data-guide=en]'); await G.waitForTimeout(400); log('admin is told where to add it:', await toastOf(G));
+}
 // make Maria depot -> no price
 db.profiles.find(p => p.id === 'u-maria').role = 'depot';
 await M.reload(); await M.fill('#lg_email', 'maria@test'); await M.fill('#lg_pw', 'pw-maria-123'); await M.click('#lg_btn'); await M.waitForSelector('#gate', { state: 'hidden' }); await M.locator('#sideList .card').first().click();
+log('depot sees Help:', await M.isVisible('#btnHelp'), '| depot guide link:', await M.evaluate(async () => { try { return await DB.guideUrl('el'); } catch (e) { return e.message; } }));
 log('depot sees attachments:', await M.isVisible('#drop'), '| clip on card:', (await M.textContent('#sideList')).includes('📎'));
 const txt = await M.evaluate(() => document.body.innerText); log('depot price field hidden:', await M.isHidden('#f_price'), '| price value:', JSON.stringify(await M.inputValue('#f_price')), '| price on screen:', txt.includes('350'));
 await M.click('#jobForm [data-close]');
@@ -322,6 +355,8 @@ const pSlot = P.locator('.slot[data-time="09:00"]').first(); const pDay = await 
 await touchDrag(pCard, pSlot);
 const pj = db.jobs.find(j => j.id === pId); log('phone panel -> week:', pj.job_date === pDay, pj.job_time, '| panel closed:', !(await P.isVisible('aside')));
 await P.screenshot({ path: new URL('./p-week.png', import.meta.url).pathname });
+// phone: both menus open inside the screen
+for (const [btn, list] of [['#btnHelp', '#helpList'], ['#btnMenu', '#menuList']]) { await P.tap(btn); const bx = await P.locator(list).boundingBox(); log('phone ' + list + ' on screen:', bx.x >= 0 && bx.x + bx.width <= 390, '| x', Math.round(bx.x), 'w', Math.round(bx.width)); if (btn === '#btnHelp') await P.screenshot({ path: new URL('./p-help.png', import.meta.url).pathname }); await P.tap(btn); }
 // export as admin
 await G.click('nav [data-view=projects]'); const [dl] = await Promise.all([G.waitForEvent('download'), G.click('#exportProj')]); await dl.saveAs(new URL('./out.xlsx', import.meta.url).pathname);
 await G.screenshot({ path: new URL('./g-projects.png', import.meta.url).pathname }); await G.click('nav [data-view=week]'); await G.screenshot({ path: new URL('./g-week.png', import.meta.url).pathname });

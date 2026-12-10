@@ -213,3 +213,51 @@ begin
   for i in 1 .. coalesce(array_length(r, 1), 0) loop insert into t_sug(test, ok) values (r[i], b[i]); end loop;
 end $$;
 select test, ok from t_sug order by n;
+
+-- ===== User guides (bucket guides), added 2026-12-10. Run on its own; read the result table. =====
+-- Only rows of storage.objects are tried, inside a block that is rolled back: no file is stored or changed.
+-- It gives the same answers whether or not the real guides are already uploaded.
+create temp table if not exists t_guides (n serial, test text, ok boolean);
+do $$
+declare c int; err text; r text[] := array[]::text[]; b boolean[] := array[]::boolean[];
+begin
+  begin
+  select count(*) into c from storage.buckets where id = 'guides' and not public and allowed_mime_types = array['application/pdf'];
+  r := array_append(r, 'bucket guides is private and PDF only'); b := array_append(b, c = 1);
+  perform set_config('role', 'authenticated', true);
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000a1","role":"authenticated"}', true);
+  -- "already there" (unique_violation) also means the rule let the admin through
+  begin insert into storage.objects (bucket_id, name) values ('guides', 'user-guide-el.pdf'); err := 'allowed';
+  exception when insufficient_privilege then err := 'blocked'; when unique_violation then err := 'allowed'; end;
+  r := array_append(r, 'admin: can add a guide'); b := array_append(b, err = 'allowed');
+  begin insert into storage.objects (bucket_id, name) values ('guides', 'anything-else.pdf'); err := 'allowed'; exception when others then err := 'blocked'; end;
+  r := array_append(r, 'admin: only the two guide names'); b := array_append(b, err = 'blocked');
+  update storage.objects set metadata = coalesce(metadata, '{}'::jsonb) where bucket_id = 'guides' and name = 'user-guide-el.pdf'; get diagnostics c = row_count;
+  r := array_append(r, 'admin: can replace a guide'); b := array_append(b, c = 1);
+  begin update storage.objects set name = 'renamed.pdf' where bucket_id = 'guides' and name = 'user-guide-el.pdf'; err := 'allowed'; exception when others then err := 'blocked'; end;
+  r := array_append(r, 'admin: cannot rename a guide'); b := array_append(b, err = 'blocked');
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000b2","role":"authenticated"}', true);
+  select count(*) into c from storage.objects where bucket_id = 'guides' and name = 'user-guide-el.pdf';
+  r := array_append(r, 'office: can read the guide'); b := array_append(b, c = 1);
+  begin insert into storage.objects (bucket_id, name) values ('guides', 'user-guide-en.pdf'); err := 'allowed';
+  exception when insufficient_privilege then err := 'blocked'; when unique_violation then err := 'allowed'; end;
+  r := array_append(r, 'office: cannot add a guide'); b := array_append(b, err = 'blocked');
+  update storage.objects set metadata = '{}'::jsonb where bucket_id = 'guides'; get diagnostics c = row_count;
+  r := array_append(r, 'office: cannot replace a guide'); b := array_append(b, c = 0);
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000c3","role":"authenticated"}', true);
+  select count(*) into c from storage.objects where bucket_id = 'guides';
+  r := array_append(r, 'depot: sees no guides (their screenshots show prices)'); b := array_append(b, c = 0);
+  perform set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-8000-0000000000d4","role":"authenticated"}', true);
+  select count(*) into c from storage.objects where bucket_id = 'guides';
+  r := array_append(r, 'pending: sees no guides'); b := array_append(b, c = 0);
+  perform set_config('role', 'anon', true); perform set_config('request.jwt.claims', '{"role":"anon"}', true);
+  begin select count(*) into c from storage.objects where bucket_id = 'guides'; err := 'allowed ' || c; exception when others then err := 'blocked'; end;
+  r := array_append(r, 'anon: sees no guides (' || err || ')'); b := array_append(b, err = 'blocked' or err = 'allowed 0');
+  raise exception 'rollback';
+  exception when others then
+    perform set_config('role', 'postgres', true);
+    if sqlerrm <> 'rollback' then r := array_append(r, 'SUITE CRASHED: ' || sqlerrm); b := array_append(b, false); end if;
+  end;
+  for i in 1 .. coalesce(array_length(r, 1), 0) loop insert into t_guides(test, ok) values (r[i], b[i]); end loop;
+end $$;
+select test, ok from t_guides order by n;
